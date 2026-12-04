@@ -1,0 +1,36 @@
+name: test-node
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Xray
+        run: |
+          curl -sL -o xray.zip https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-linux-64.zip
+          unzip -o xray.zip xray
+          chmod +x xray
+      - name: Write client config
+        run: |
+          cat > client.json <<'EOF'
+          {
+            "log": {"loglevel": "warning"},
+            "inbounds": [{"listen": "127.0.0.1", "port": 10808, "protocol": "socks", "settings": {"udp": true}}],
+            "outbounds": [{
+              "protocol": "vless",
+              "settings": {"vnext": [{"address": "tk-rail-ad76c136.renu-01.cranecloud.io", "port": 443, "users": [{"id": "5d9ea940-ac44-4643-b43b-58dfbda44a79", "encryption": "none", "level": 0}]}]},
+              "streamSettings": {"network": "ws", "security": "tls", "tlsSettings": {"serverName": "tk-rail-ad76c136.renu-01.cranecloud.io"}, "wsSettings": {"path": "/tk-rail", "headers": {"Host": "tk-rail-ad76c136.renu-01.cranecloud.io"}}}
+            }]
+          }
+          EOF
+      - name: Run connectivity test
+        run: |
+          ./xray run -config client.json > xray.log 2>&1 &
+          sleep 4
+          echo "== generate_204 =="
+          curl -s -o /dev/null -w "%{http_code} %{time_total}s\n" --max-time 30 --socks5-hostname 127.0.0.1:10808 http://www.gstatic.com/generate_204 || echo "generate_204 FAILED"
+          echo "== egress info =="
+          curl -s --max-time 30 --socks5-hostname 127.0.0.1:10808 http://ip-api.com/json/ || echo "ip-api FAILED"
+          echo ""
+          echo "== xray log tail =="
+          tail -5 xray.log || true
